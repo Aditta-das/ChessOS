@@ -8,8 +8,8 @@
 
 char board[65] = START;
 int white_turn = 1;
-static char touched[64];    // squares a move has started from or ended on
-static int ep = -1;         // square a pawn just jumped over, or -1
+static char touched[64];
+static int ep = -1;
 
 void new_game(void) {
     strcpy(board, START);
@@ -99,10 +99,9 @@ static int castle_ok(int from, int to) {
     return 1;
 }
 
-// the square of the pawn taken by en passant, or -1
 static int ep_victim(int from, int to) {
     if (tolower(board[from]) != 'p' || to != ep) return -1;
-    return from / 8 * 8 + to % 8;       // beside the moving pawn
+    return from / 8 * 8 + to % 8;
 }
 
 static int legal(int from, int to) {
@@ -125,20 +124,28 @@ static int legal(int from, int to) {
     return safe;
 }
 
-int move_piece(int from, int to) {
+// is this a legal pawn move to the last row?
+int needs_promotion(int from, int to) {
+    return tolower(board[from]) == 'p' && (to / 8 == 0 || to / 8 == 7)
+           && legal(from, to);
+}
+
+int move_piece(int from, int to, char promo) {
     if (!legal(from, to)) return 0;
     char p = tolower(board[from]);
 
     int victim = ep_victim(from, to);
     if (victim >= 0) board[victim] = '.';
 
-    if (p == 'k' && abs(to - from) == 2) {      // castling
+    if (p == 'k' && abs(to - from) == 2) {
         int corner = to > from ? from + 3 : from - 4;
         board[(from + to) / 2] = board[corner];
         board[corner] = '.';
     }
     board[to] = board[from];
     board[from] = '.';
+    if (p == 'p' && (to / 8 == 0 || to / 8 == 7))
+        board[to] = white_turn ? toupper(promo) : promo;
     touched[from] = touched[to] = 1;
 
     ep = (p == 'p' && abs(to - from) == 16) ? (from + to) / 2 : -1;
