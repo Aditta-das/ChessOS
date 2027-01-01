@@ -1,0 +1,135 @@
+#include <ctype.h>
+#include <stdlib.h>
+#include <string.h>
+#include "chess.h"
+
+#define START "rnbqkbnr" "pppppppp" "........" "........" \
+              "........" "........" "PPPPPPPP" "RNBQKBNR"
+
+char board[65] = START;
+int white_turn = 1;
+static char touched[64];    // squares a move has started from or ended on
+
+void new_game(void) {
+    strcpy(board, START);
+    memset(touched, 0, sizeof touched);
+    white_turn = 1;
+}
+
+int own_piece(int sq) {
+    return white_turn ? isupper(board[sq]) : islower(board[sq]);
+}
+
+static int pawn_ok(int from, int to) {
+    int white = isupper(board[from]);
+    int dir = white ? -1 : 1;
+    int start = white ? 6 : 1;
+    int dr = to / 8 - from / 8;
+    int dc = to % 8 - from % 8;
+
+    if (dc == 0 && board[to] == '.') {
+        if (dr == dir) return 1;
+        if (dr == 2 * dir && from / 8 == start &&
+            board[from + 8 * dir] == '.') return 1;
+    }
+    return abs(dc) == 1 && dr == dir && board[to] != '.';
+}
+
+static int path_clear(int from, int to) {
+    int dr = to / 8 - from / 8;
+    int dc = to % 8 - from % 8;
+    int step = 8 * ((dr > 0) - (dr < 0)) + ((dc > 0) - (dc < 0));
+    for (int sq = from + step; sq != to; sq += step)
+        if (board[sq] != '.') return 0;
+    return 1;
+}
+
+static int can_move(int from, int to) {
+    int dr = abs(to / 8 - from / 8);
+    int dc = abs(to % 8 - from % 8);
+    int straight = (dr == 0 || dc == 0);
+    int diagonal = (dr == dc);
+
+    switch (tolower(board[from])) {
+    case 'p': return pawn_ok(from, to);
+    case 'n': return dr * dc == 2;
+    case 'k': return dr <= 1 && dc <= 1;
+    case 'r': return straight && path_clear(from, to);
+    case 'b': return diagonal && path_clear(from, to);
+    case 'q': return (straight || diagonal) && path_clear(from, to);
+    }
+    return 0;
+}
+
+int check_square(void) {
+    int king = -1;
+    for (int i = 0; i < 64; i++)
+        if (board[i] == (white_turn ? 'K' : 'k')) king = i;
+    if (king < 0) return -1;
+
+    for (int i = 0; i < 64; i++) {
+        int enemy = white_turn ? islower(board[i]) : isupper(board[i]);
+        if (enemy && can_move(i, king)) return king;
+    }
+    return -1;
+}
+
+static int castle_ok(int from, int to) {
+    int home = white_turn ? 60 : 4;             // e1 or e8
+    char king = white_turn ? 'K' : 'k';
+    char rook = white_turn ? 'R' : 'r';
+    if (from != home || board[home] != king || touched[home]) return 0;
+    if (to != home + 2 && to != home - 2) return 0;
+
+    int corner = to > from ? home + 3 : home - 4;
+    if (board[corner] != rook || touched[corner]) return 0;
+    if (!path_clear(home, corner) || check_square() >= 0) return 0;
+
+    // the king must be safe on both squares it steps on
+    int step = to > from ? 1 : -1;
+    for (int sq = from + step; sq != to + step; sq += step) {
+        board[sq] = king;
+        board[home] = '.';
+        int safe = check_square() < 0;
+        board[sq] = '.';
+        board[home] = king;
+        if (!safe) return 0;
+    }
+    return 1;
+}
+
+static int legal(int from, int to) {
+    if (!own_piece(from) || own_piece(to)) return 0;
+    if (castle_ok(from, to)) return 1;
+    if (!can_move(from, to)) return 0;
+
+    char moved = board[from], taken = board[to];
+    board[to] = moved;
+    board[from] = '.';
+    int safe = check_square() < 0;
+    board[from] = moved;
+    board[to] = taken;
+    return safe;
+}
+
+int move_piece(int from, int to) {
+    if (!legal(from, to)) return 0;
+
+    if (tolower(board[from]) == 'k' && abs(to - from) == 2) {   // castling
+        int corner = to > from ? from + 3 : from - 4;
+        board[(from + to) / 2] = board[corner];     // move the rook
+        board[corner] = '.';
+    }
+    board[to] = board[from];
+    board[from] = '.';
+    touched[from] = touched[to] = 1;
+    white_turn = !white_turn;
+    return 1;
+}
+
+int game_state(void) {
+    for (int from = 0; from < 64; from++)
+        for (int to = 0; to < 64; to++)
+            if (legal(from, to)) return 0;
+    return check_square() >= 0 ? 1 : 2;
+}
