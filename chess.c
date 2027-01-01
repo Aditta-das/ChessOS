@@ -9,11 +9,13 @@
 char board[65] = START;
 int white_turn = 1;
 static char touched[64];    // squares a move has started from or ended on
+static int ep = -1;         // square a pawn just jumped over, or -1
 
 void new_game(void) {
     strcpy(board, START);
     memset(touched, 0, sizeof touched);
     white_turn = 1;
+    ep = -1;
 }
 
 int own_piece(int sq) {
@@ -32,7 +34,7 @@ static int pawn_ok(int from, int to) {
         if (dr == 2 * dir && from / 8 == start &&
             board[from + 8 * dir] == '.') return 1;
     }
-    return abs(dc) == 1 && dr == dir && board[to] != '.';
+    return abs(dc) == 1 && dr == dir && (board[to] != '.' || to == ep);
 }
 
 static int path_clear(int from, int to) {
@@ -75,7 +77,7 @@ int check_square(void) {
 }
 
 static int castle_ok(int from, int to) {
-    int home = white_turn ? 60 : 4;             // e1 or e8
+    int home = white_turn ? 60 : 4;
     char king = white_turn ? 'K' : 'k';
     char rook = white_turn ? 'R' : 'r';
     if (from != home || board[home] != king || touched[home]) return 0;
@@ -85,7 +87,6 @@ static int castle_ok(int from, int to) {
     if (board[corner] != rook || touched[corner]) return 0;
     if (!path_clear(home, corner) || check_square() >= 0) return 0;
 
-    // the king must be safe on both squares it steps on
     int step = to > from ? 1 : -1;
     for (int sq = from + step; sq != to + step; sq += step) {
         board[sq] = king;
@@ -98,31 +99,49 @@ static int castle_ok(int from, int to) {
     return 1;
 }
 
+// the square of the pawn taken by en passant, or -1
+static int ep_victim(int from, int to) {
+    if (tolower(board[from]) != 'p' || to != ep) return -1;
+    return from / 8 * 8 + to % 8;       // beside the moving pawn
+}
+
 static int legal(int from, int to) {
     if (!own_piece(from) || own_piece(to)) return 0;
     if (castle_ok(from, to)) return 1;
     if (!can_move(from, to)) return 0;
 
+    int victim = ep_victim(from, to);
     char moved = board[from], taken = board[to];
+    char pawn = victim >= 0 ? board[victim] : '.';
     board[to] = moved;
     board[from] = '.';
+    if (victim >= 0) board[victim] = '.';
+
     int safe = check_square() < 0;
+
     board[from] = moved;
     board[to] = taken;
+    if (victim >= 0) board[victim] = pawn;
     return safe;
 }
 
 int move_piece(int from, int to) {
     if (!legal(from, to)) return 0;
+    char p = tolower(board[from]);
 
-    if (tolower(board[from]) == 'k' && abs(to - from) == 2) {   // castling
+    int victim = ep_victim(from, to);
+    if (victim >= 0) board[victim] = '.';
+
+    if (p == 'k' && abs(to - from) == 2) {      // castling
         int corner = to > from ? from + 3 : from - 4;
-        board[(from + to) / 2] = board[corner];     // move the rook
+        board[(from + to) / 2] = board[corner];
         board[corner] = '.';
     }
     board[to] = board[from];
     board[from] = '.';
     touched[from] = touched[to] = 1;
+
+    ep = (p == 'p' && abs(to - from) == 16) ? (from + to) / 2 : -1;
     white_turn = !white_turn;
     return 1;
 }
