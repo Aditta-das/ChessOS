@@ -10,12 +10,15 @@ char board[65] = START;
 int white_turn = 1;
 static char touched[64];
 static int ep = -1;
+static int quiet = 0;           // half-moves since a capture or pawn move
+static char history[101][70];   // positions seen since then
 
 void new_game(void) {
     strcpy(board, START);
     memset(touched, 0, sizeof touched);
     white_turn = 1;
     ep = -1;
+    quiet = 0;
 }
 
 int own_piece(int sq) {
@@ -124,15 +127,62 @@ static int legal(int from, int to) {
     return safe;
 }
 
-// is this a legal pawn move to the last row?
+// remember the position: pieces, turn, castling and en passant
+static void save_position(void) {
+    static const int corners[4] = {0, 7, 56, 63};
+    char *key = history[quiet];
+    memcpy(key, board, 64);
+    key[64] = white_turn;
+    for (int i = 0; i < 4; i++) {
+        int home = corners[i] < 8 ? 4 : 60;
+        key[65 + i] = !touched[home] && !touched[corners[i]];
+    }
+    key[69] = 64;                       // no en passant
+    for (int from = 0; ep >= 0 && from < 64; from++)
+        if (tolower(board[from]) == 'p' && legal(from, ep)) key[69] = ep;
+}
+
+static int threefold(void) {
+    int same = 0;
+    for (int i = 0; i < quiet; i++)
+        if (memcmp(history[i], history[quiet], 70) == 0) same++;
+    return same >= 2;
+}
+
+// only kings, one knight or bishop, or bishops on one color
+static int not_enough(void) {
+    int knights = 0, light = 0, dark = 0;
+    for (int i = 0; i < 64; i++) {
+        char p = tolower(board[i]);
+        if (p == 'p' || p == 'r' || p == 'q') return 0;
+        if (p == 'n') knights++;
+        if (p == 'b') {
+            if ((i / 8 + i % 8) % 2) dark++;
+            else light++;
+        }
+    }
+    if (knights) return knights == 1 && light + dark == 0;
+    return light == 0 || dark == 0;
+}
+
+int game_state(void) {
+    for (int from = 0; from < 64; from++)
+        for (int to = 0; to < 64; to++)
+            if (legal(from, to))
+                return (quiet >= 100 || threefold() || not_enough()) ? 2 : 0;
+    return check_square() >= 0 ? 1 : 2;
+}
+
 int needs_promotion(int from, int to) {
-    return tolower(board[from]) == 'p' && (to / 8 == 0 || to / 8 == 7)
-           && legal(from, to);
+    return game_state() == 0 && tolower(board[from]) == 'p' &&
+           (to / 8 == 0 || to / 8 == 7) && legal(from, to);
 }
 
 int move_piece(int from, int to, char promo) {
-    if (!legal(from, to)) return 0;
+    if (game_state() != 0 || !legal(from, to)) return 0;
+    if (quiet == 0) save_position();
     char p = tolower(board[from]);
+    int capture = board[to] != '.';
 
     int victim = ep_victim(from, to);
     if (victim >= 0) board[victim] = '.';
@@ -150,12 +200,7 @@ int move_piece(int from, int to, char promo) {
 
     ep = (p == 'p' && abs(to - from) == 16) ? (from + to) / 2 : -1;
     white_turn = !white_turn;
+    quiet = (p == 'p' || capture) ? 0 : quiet + 1;
+    save_position();
     return 1;
-}
-
-int game_state(void) {
-    for (int from = 0; from < 64; from++)
-        for (int to = 0; to < 64; to++)
-            if (legal(from, to)) return 0;
-    return check_square() >= 0 ? 1 : 2;
 }
